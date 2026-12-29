@@ -15,7 +15,14 @@ from typing import Any
 
 from postgrest.exceptions import APIError
 
-TABLES = ("users", "market_listings", "bids", "machinery_listings", "scans")
+TABLES = (
+    "users",
+    "market_listings",
+    "bids",
+    "machinery_listings",
+    "scans",
+    "password_reset_tokens",
+)
 
 
 class FakeSupabase:
@@ -45,17 +52,29 @@ class FakeSupabase:
             stored.setdefault("prevention", [])
         if table == "users":
             stored.setdefault("role", "Farmer & Seller")
-        if table == "users" and any(
-            existing["phone"] == stored.get("phone") for existing in self.tables[table]
-        ):
-            raise APIError(
-                {
-                    "message": 'duplicate key value violates unique constraint "users_phone_key"',
-                    "code": "23505",
-                    "details": None,
-                    "hint": None,
-                }
-            )
+        if table == "users":
+            users = self.tables[table]
+            if any(existing["phone"] == stored.get("phone") for existing in users):
+                raise APIError(
+                    {
+                        "message": 'duplicate key value violates unique constraint "users_phone_key"',
+                        "code": "23505",
+                        "details": None,
+                        "hint": None,
+                    }
+                )
+            email = (stored.get("email") or "").strip().lower()
+            if email and any(
+                (existing.get("email") or "").strip().lower() == email for existing in users
+            ):
+                raise APIError(
+                    {
+                        "message": 'duplicate key value violates unique constraint "idx_users_email_unique"',
+                        "code": "23505",
+                        "details": None,
+                        "hint": None,
+                    }
+                )
         self.tables[table].append(stored)
         return copy.deepcopy(stored)
 

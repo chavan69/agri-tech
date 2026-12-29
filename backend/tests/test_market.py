@@ -11,6 +11,22 @@ LISTING = {
 }
 
 
+def test_auction_listing_with_uploaded_image(
+    client: TestClient, auth_headers: dict[str, str]
+) -> None:
+    image = "data:image/jpeg;base64," + "A" * 500
+    created = client.post(
+        "/api/market",
+        json={**LISTING, "mode": "auction", "image": image},
+        headers=auth_headers,
+    )
+    assert created.status_code == 201, created.text
+    body = created.json()
+    assert body["mode"] == "auction"
+    assert body["image"] == image
+    assert client.get(f"/api/market/{body['id']}").json()["image"] == image
+
+
 def _second_user(client: TestClient) -> dict[str, str]:
     response = client.post(
         "/api/auth/signup",

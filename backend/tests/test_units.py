@@ -4,6 +4,7 @@ import base64
 
 import pytest
 
+from app.config import settings
 from app.schemas import DiagnosticReport
 from app.security import (
     create_access_token,
@@ -11,11 +12,12 @@ from app.security import (
     hash_password,
     verify_password,
 )
+from app.services.email import build_password_reset_message
 from app.services.plant_doctor import (
     build_report,
     decode_image_base64,
 )
-from app.utils import normalize_phone, sanitize_search_term
+from app.utils import normalize_email, normalize_phone, sanitize_search_term
 
 
 @pytest.mark.parametrize(
@@ -39,6 +41,41 @@ def test_normalize_phone_rejects_invalid(raw: str) -> None:
 
 def test_sanitize_search_term() -> None:
     assert sanitize_search_term("to,m(ato)%") == "tomato"
+
+
+@pytest.mark.parametrize(
+    "raw,expected",
+    [
+        ("  Farmer@Gmail.com ", "farmer@gmail.com"),
+        ("a.b+tag@sub.example.co.in", "a.b+tag@sub.example.co.in"),
+    ],
+)
+def test_normalize_email(raw: str, expected: str) -> None:
+    assert normalize_email(raw) == expected
+
+
+@pytest.mark.parametrize("raw", ["", "abc", "a@b", "a b@example.com", "@example.com"])
+def test_normalize_email_rejects_invalid(raw: str) -> None:
+    with pytest.raises(ValueError):
+        normalize_email(raw)
+
+
+def test_build_password_reset_message(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(settings, "gmail_user", "sender@gmail.com")
+    monkeypatch.setattr(settings, "gmail_from_name", "AgriTech")
+    reset_url = "http://127.0.0.1:8000/?reset_token=abc123"
+    message = build_password_reset_message(
+        to_email="farmer@example.com",
+        name="Ramesh",
+        reset_url=reset_url,
+        expires_minutes=30,
+    )
+    assert message["To"] == "farmer@example.com"
+    assert "sender@gmail.com" in message["From"]
+    assert "AgriTech" in message["From"]
+    plain = message.get_body(preferencelist=("plain",)).get_content()
+    assert reset_url in plain
+    assert "30 minutes" in plain
 
 
 def test_password_hash_roundtrip() -> None:

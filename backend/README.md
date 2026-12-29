@@ -6,6 +6,7 @@ old Express/SQLite server and stores everything in **Supabase (Postgres)**.
 | Feature | Endpoints |
 | --- | --- |
 | Accounts (phone + password, JWT) | `/api/auth/signup`, `/api/auth/login`, `/api/auth/me` |
+| Forgot / reset password (Gmail SMTP) | `/api/auth/forgot-password`, `/api/auth/reset-password` |
 | E-market listings | `GET/POST /api/market`, `GET/PATCH/DELETE /api/market/{id}` |
 | Live auctions | `POST /api/market/{id}/bid`, `GET /api/market/{id}/bids` |
 | Machinery & labour | `GET/POST /api/machinery`, `GET/PATCH/DELETE /api/machinery/{id}` |
@@ -68,7 +69,8 @@ skip the demo rows, or pass `--url "postgresql://..."` explicitly.
 
 | Table | Purpose |
 | --- | --- |
-| `users` | app accounts: name, phone (unique), bcrypt password hash, location, role |
+| `users` | app accounts: name, phone (unique), email (unique, optional), bcrypt password hash, location, role |
+| `password_reset_tokens` | SHA-256 hashes of single-use Gmail reset links with expiry (`003_password_reset.sql`) |
 | `market_listings` | produce listings, `mode = direct \| auction`, current bid, owner |
 | `bids` | bid history for auctions (cascade delete with the listing) |
 | `machinery_listings` | equipment/labour offers and requirements |
@@ -97,6 +99,11 @@ JWT_SECRET=some-long-random-string
 
 # optional, enables real AI diagnosis
 GEMINI_API_KEY=your-key-from-https://aistudio.google.com/apikey
+
+# password reset emails via Gmail SMTP (see section 5)
+GMAIL_USER=your.address@gmail.com
+GMAIL_APP_PASSWORD=your-16-char-google-app-password
+APP_BASE_URL=http://127.0.0.1:8000
 ```
 
 ### Supabase is optional in development
@@ -125,6 +132,12 @@ Other useful settings:
 | `ACCESS_TOKEN_EXPIRE_MINUTES` | `10080` | JWT lifetime (7 days) |
 | `GEMINI_MODEL` | `gemini-2.5-flash` | Any vision-capable Gemini model |
 | `PLANT_DOCTOR_MOCK` | `false` | `true` = canned report when no Gemini key |
+| `GMAIL_USER` | empty | Gmail address that sends password reset emails |
+| `GMAIL_APP_PASSWORD` | empty | 16-character Google App Password (spaces are ignored) |
+| `GMAIL_FROM_NAME` | `AgriTech` | Display name on reset emails |
+| `SMTP_HOST` / `SMTP_PORT` | `smtp.gmail.com` / `587` | Gmail SMTP; port 587 uses STARTTLS, 465 uses SSL |
+| `APP_BASE_URL` | `http://127.0.0.1:8000` | Frontend URL used in reset links (`/?reset_token=...`) |
+| `PASSWORD_RESET_EXPIRE_MINUTES` | `30` | Reset link lifetime |
 | `CORS_ORIGINS` | `*` | Comma-separated origins in production |
 | `SERVE_FRONTEND` | `true` | Serve `index.html`/`script.js` from FastAPI |
 | `ENVIRONMENT` | `development` | `production` hides internal errors |
@@ -202,6 +215,47 @@ setApiBase('https://your-api.example.com/api');
 There is no Supabase Auth phone/OTP dependency, so signup works out of the box
 without an SMS provider.
 
+### Forgot password with Gmail
+
+1. Apply the new SQL migration (`backend/sql/003_password_reset.sql`). Running
+   `python backend/scripts/init_db.py` applies it automatically; otherwise paste
+   the file into the Supabase SQL editor.
+2. On the Google account you want to send from, enable **2-Step Verification**,
+   then create a 16-character **App Password** at
+   <https://myaccount.google.com/apppasswords>. Regular Gmail passwords do not
+   work with SMTP.
+3. Fill in `backend/.env` (see `.env.example`):
+
+   ```dotenv
+   GMAIL_USER=your.address@gmail.com
+   GMAIL_APP_PASSWORD=abcd efgh ijkl mnop
+   GMAIL_FROM_NAME=AgriTech
+   APP_BASE_URL=http://127.0.0.1:8000
+   ```
+
+4. Restart the API and check the config:
+
+   ```powershell
+   python backend\scripts\check_config.py
+   ```
+
+How the flow works:
+
+- The signup form requires an email (stored lowercase and unique). Existing
+  accounts can add one with `PATCH /api/auth/me` (`{"email":"you@gmail.com"}`).
+- `POST /api/auth/forgot-password` accepts `{"email": "..."}` and always returns
+  the same generic `202` message, so it does not reveal whether an account
+  exists. For a matching account it stores only the SHA-256 hash of a random
+  token (valid for 30 minutes, single-use) and emails a link like
+  `http://127.0.0.1:8000/?reset_token=...` through Gmail SMTP.
+- Opening the link shows the **Set New Password** form; submitting it calls
+  `POST /api/auth/reset-password` with `{"token": "...", "new_password": "..."}`,
+  updates the bcrypt hash and invalidates the token (and any older ones).
+- Without `GMAIL_USER` / `GMAIL_APP_PASSWORD` in development, the reset link is
+  logged to the server console instead of being emailed, so the flow is still
+  testable locally. In production the endpoint returns `503` until Gmail is
+  configured.
+
 ## 6. AI Plant Doctor
 
 `POST /api/plant-doctor/analyze` accepts the frontend payload:
@@ -254,10 +308,14 @@ backend/
 │  │  ├─ machinery.py
 │  │  ├─ plant_doctor.py
 │  │  └─ scans.py
-│  └─ services/plant_doctor.py
+│  └─ services/
+│     ├─ email.py            # Gmail SMTP password-reset emails
+│     └─ plant_doctor.py
 ├─ sql/
 │  ├─ 001_schema.sql
-│  └─ 002_seed.sql
+│  ├─ 002_seed.sql
+│  ├─ 003_password_reset.sql  # users.email + single-use reset tokens
+│  └─ 004_machinery_image.sql # machinery_listings.image (uploaded photos)
 ├─ scripts/init_db.py
 ├─ tests/                # 46 tests, in-memory Supabase fake (no network)
 ├─ requirements.txt
@@ -304,6 +362,11 @@ it runs without Supabase credentials.
 | Badge says **Backend Offline** | Start uvicorn on port 8000 or run `setApiBase(...)` |
 | `502 AI provider request failed` | Invalid/expired `GEMINI_API_KEY` or the model name |
 | `503 AI Plant Doctor is not configured` | Add `GEMINI_API_KEY` or set `PLANT_DOCTOR_MOCK=true` |
+| `503 Password reset email is not configured` | Set `GMAIL_USER` and `GMAIL_APP_PASSWORD` in `backend/.env` |
+| `535 Username and Password not accepted` from Gmail | Use a 16-character **App Password** (2-Step Verification required), not the normal Gmail password |
+| `relation "public.password_reset_tokens" does not exist` | Apply `backend/sql/003_password_reset.sql` (or rerun `scripts/init_db.py`) |
+| Password reset link goes to the wrong host | Set `APP_BASE_URL` to your deployed frontend/API URL |
+| Forgot password says sent but no email arrives | In development without Gmail credentials the link is printed in the server console; otherwise check spam and the SMTP error in the server log |
 | Browser blocks API calls when opening `index.html` via `file://` | Open the app at `http://127.0.0.1:8000` instead |
 
 The old `server.js` and `agritech.db` in the repository root belong to the

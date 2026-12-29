@@ -11,6 +11,9 @@ os.environ["DATABASE_MODE"] = "local"
 os.environ["SUPABASE_URL"] = ""
 os.environ["SUPABASE_SERVICE_KEY"] = ""
 os.environ["GEMINI_API_KEY"] = ""
+os.environ["GMAIL_USER"] = ""
+os.environ["GMAIL_APP_PASSWORD"] = ""
+os.environ["APP_BASE_URL"] = "http://127.0.0.1:8000"
 # Never write the local development database into the repository during tests.
 os.environ.setdefault(
     "LOCAL_DB_PATH",

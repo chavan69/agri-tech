@@ -7,6 +7,11 @@ import re
 _PHONE_RE = re.compile(r"^\+?[1-9]\d{6,14}$")
 _PHONE_NOISE_RE = re.compile(r"[\s\-().]")
 _SEARCH_NOISE_RE = re.compile(r"[,()*%\\]")
+_EMAIL_RE = re.compile(
+    r"^[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]+@"
+    r"[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?"
+    r"(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)+$"
+)
 
 
 def normalize_phone(raw: str) -> str:
@@ -21,6 +26,14 @@ def normalize_phone(raw: str) -> str:
         raise ValueError(
             "Invalid phone number. Use 7-15 digits, optionally prefixed with '+'."
         )
+    return value
+
+
+def normalize_email(raw: str) -> str:
+    """Normalize an email address (trim + lowercase) and validate it."""
+    value = (raw or "").strip().lower()
+    if not value or len(value) > 254 or not _EMAIL_RE.match(value):
+        raise ValueError("Invalid email address.")
     return value
 
 

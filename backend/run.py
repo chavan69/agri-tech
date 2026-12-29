@@ -51,9 +51,8 @@ def main() -> None:
         raise SystemExit(
             f"Port {args.port} is already in use (host {args.host}).\n"
             "Another server is still running - stop it (or use --port 8001).\n"
-            "Windows: find it with  Get-NetTCPConnection -LocalPort "
-            f"{args.port} -State Listen\n"
-            "then stop it with     Stop-Process -Id <OwningProcess>"
+            f"Windows: find it with  Get-NetTCPConnection -LocalPort {args.port}\n"
+            "then stop it with     Stop-Process -Id <OwningProcess> -Force"
         )
 
     # ``app`` must be importable both here and in uvicorn's reloader child.

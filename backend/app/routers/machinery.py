@@ -97,6 +97,8 @@ def create_listing(
         "specs": payload.specs,
         "owner_id": user.id,
     }
+    if payload.image:
+        row["image"] = payload.image
     response = get_supabase().table("machinery_listings").insert(row).execute()
     created = first_or_none(response.data)
     if created is None:

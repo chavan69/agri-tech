@@ -34,7 +34,14 @@ from typing import Any
 
 from postgrest.exceptions import APIError
 
-TABLE_NAMES = ("users", "market_listings", "bids", "machinery_listings", "scans")
+TABLE_NAMES = (
+    "users",
+    "market_listings",
+    "bids",
+    "machinery_listings",
+    "scans",
+    "password_reset_tokens",
+)
 _UPDATED_AT_TABLES = {"users", "market_listings", "machinery_listings"}
 _DEFAULTS: dict[str, dict[str, Any]] = {
     "users": {"role": "Farmer & Seller"},
@@ -182,17 +189,29 @@ class LocalSupabase:
         for column, value in _DEFAULTS.get(table, {}).items():
             stored.setdefault(column, copy.deepcopy(value))
 
-        if table == "users" and any(
-            existing.get("phone") == stored.get("phone") for existing in self._load(table)
-        ):
-            raise APIError(
-                {
-                    "message": 'duplicate key value violates unique constraint "users_phone_key"',
-                    "code": "23505",
-                    "details": None,
-                    "hint": None,
-                }
-            )
+        if table == "users":
+            users = self._load(table)
+            if any(existing.get("phone") == stored.get("phone") for existing in users):
+                raise APIError(
+                    {
+                        "message": 'duplicate key value violates unique constraint "users_phone_key"',
+                        "code": "23505",
+                        "details": None,
+                        "hint": None,
+                    }
+                )
+            email = (stored.get("email") or "").strip().lower()
+            if email and any(
+                (existing.get("email") or "").strip().lower() == email for existing in users
+            ):
+                raise APIError(
+                    {
+                        "message": 'duplicate key value violates unique constraint "idx_users_email_unique"',
+                        "code": "23505",
+                        "details": None,
+                        "hint": None,
+                    }
+                )
 
         self._save(table, stored)
         return copy.deepcopy(stored)

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import base64
 import hashlib
+import secrets
 from datetime import datetime, timedelta, timezone
 
 import bcrypt
@@ -41,6 +42,17 @@ def create_access_token(subject: str) -> tuple[str, int]:
     }
     token = jwt.encode(payload, settings.jwt_secret, algorithm=settings.jwt_algorithm)
     return token, expires_in
+
+
+def hash_password_reset_token(token: str) -> str:
+    """Hash a password-reset token before storing it (raw tokens stay in email)."""
+    return hashlib.sha256(token.encode("utf-8")).hexdigest()
+
+
+def create_password_reset_token() -> tuple[str, str]:
+    """Return ``(raw_token, token_hash)`` for a single-use reset link."""
+    token = secrets.token_urlsafe(32)
+    return token, hash_password_reset_token(token)
 
 
 def decode_access_token(token: str) -> str | None:

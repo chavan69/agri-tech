@@ -167,9 +167,10 @@ def build_report(data: dict, provider: str = "gemini") -> DiagnosticReport:
 
 def analyze_leaf(image_bytes: bytes, mime_type: str) -> DiagnosticReport:
     """Run the vision model and return a validated diagnostic report."""
+    if settings.plant_doctor_mock:
+        return MOCK_REPORT
+
     if not settings.plant_doctor_configured:
-        if settings.plant_doctor_mock:
-            return MOCK_REPORT
         raise PlantDoctorUnavailable(
             "AI Plant Doctor is not configured. Set GEMINI_API_KEY in backend/.env "
             "or enable PLANT_DOCTOR_MOCK=true for demo responses."

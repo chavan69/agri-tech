@@ -17,7 +17,7 @@ bearer_scheme = HTTPBearer(
     description="JWT returned by /api/auth/login or /api/auth/signup",
 )
 
-_USER_COLUMNS = "id,name,phone,location,role,created_at"
+_USER_COLUMNS = "id,name,phone,email,location,role,created_at"
 
 
 def _unauthorized(detail: str = "Not authenticated.") -> HTTPException:

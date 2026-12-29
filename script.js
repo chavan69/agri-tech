@@ -13,10 +13,14 @@ const API_BASE = (() => {
 
 const FALLBACK_IMAGE = 'https://images.unsplash.com/photo-1542838132-92c53300491e?auto=format&fit=crop&w=600&q=80';
 const MAX_UPLOAD_BYTES = 8 * 1024 * 1024;
+const MAX_LISTING_IMAGE_BYTES = 5 * 1024 * 1024;
+const listingImages = { crop: '', machine: '' };
 
 let token = localStorage.getItem('agritech_token') || '';
 let user = null;
 let isSignup = false;
+let authView = 'login';
+let resetToken = '';
 let bidTarget = null;
 
 try {
@@ -138,30 +142,162 @@ function clearSession() {
     localStorage.removeItem('agritech_user');
 }
 
-function toggleAuthMode() {
-    isSignup = !isSignup;
+function showAuthView(view) {
+    authView = view;
+    isSignup = view === 'signup';
 
     const title = document.getElementById('auth-title');
-    const button = document.getElementById('auth-btn');
+    const subtitle = document.getElementById('auth-subtitle');
+    const authForm = document.getElementById('auth-form');
+    const forgotForm = document.getElementById('forgot-form');
+    const resetForm = document.getElementById('reset-form');
     const nameBox = document.getElementById('name-box');
+    const emailBox = document.getElementById('email-box');
     const extraBox = document.getElementById('extra-box');
+    const toggleWrap = document.getElementById('auth-toggle-wrap');
     const toggleLabel = document.getElementById('toggle-lbl');
+    const forgotLink = document.getElementById('forgot-link');
     const nameInput = document.getElementById('u-name');
+    const emailInput = document.getElementById('u-email');
     const passwordInput = document.getElementById('u-pass');
+    const authButton = document.getElementById('auth-btn');
+
+    authForm.classList.toggle('hidden', view === 'forgot' || view === 'reset');
+    forgotForm.classList.toggle('hidden', view !== 'forgot');
+    resetForm.classList.toggle('hidden', view !== 'reset');
+    toggleWrap.classList.toggle('hidden', view === 'forgot' || view === 'reset');
+
+    // "Forgot password?" belongs to the login form only — never show it on signup.
+    const showForgotLink = view === 'login';
+    forgotLink.hidden = !showForgotLink;
+    forgotLink.style.display = showForgotLink ? '' : 'none';
+    forgotLink.classList.toggle('hidden', !showForgotLink);
+
+    if (view === 'forgot') {
+        title.innerText = 'Forgot Password';
+        subtitle.innerText = 'We will email you a secure reset link';
+        return;
+    }
+    if (view === 'reset') {
+        title.innerText = 'Set New Password';
+        subtitle.innerText = 'Choose a new password for your account';
+        return;
+    }
 
     title.innerText = isSignup ? 'Create Account' : 'Welcome Back';
-    button.innerText = isSignup ? 'Sign Up →' : 'Log In →';
-    nameBox.style.display = isSignup ? 'block' : 'none';
-    nameInput.required = isSignup;
+    subtitle.innerText = isSignup ? 'Your data stays synced in the cloud' : 'Secure Cloud Data Storage';
+    authButton.innerText = isSignup ? 'Sign Up →' : 'Log In →';
+    nameBox.classList.toggle('hidden', !isSignup);
+    emailBox.classList.toggle('hidden', !isSignup);
     extraBox.classList.toggle('hidden', !isSignup);
+    nameInput.required = isSignup;
+    emailInput.required = isSignup;
     passwordInput.setAttribute('autocomplete', isSignup ? 'new-password' : 'current-password');
     toggleLabel.innerText = isSignup ? 'Already have an account? Log In' : "Don't have an account? Sign Up";
+}
+
+function toggleAuthMode() {
+    showAuthView(isSignup ? 'login' : 'signup');
+}
+
+function isValidEmail(value) {
+    return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value);
+}
+
+/* ------------------------------------------------------------------ */
+/* Listing image uploads (market + machinery)                          */
+/* ------------------------------------------------------------------ */
+
+function listingImagePrefix(kind) {
+    return kind === 'crop' ? 'c' : 'm';
+}
+
+function compressListingImage(file) {
+    return new Promise((resolve, reject) => {
+        if (!file.type.startsWith('image/')) {
+            reject(new Error('Please choose an image file.'));
+            return;
+        }
+        if (file.size > MAX_LISTING_IMAGE_BYTES) {
+            reject(new Error('Image is larger than 5 MB. Please choose a smaller photo.'));
+            return;
+        }
+
+        const reader = new FileReader();
+        reader.onerror = () => reject(new Error('Could not read that image.'));
+        reader.onload = () => {
+            const image = new Image();
+            image.onerror = () => reject(new Error('Could not open that image.'));
+            image.onload = () => {
+                const maxSide = 1280;
+                const scale = Math.min(1, maxSide / image.width, maxSide / image.height);
+                const width = Math.max(1, Math.round(image.width * scale));
+                const height = Math.max(1, Math.round(image.height * scale));
+
+                const canvas = document.createElement('canvas');
+                canvas.width = width;
+                canvas.height = height;
+                const context = canvas.getContext('2d');
+                if (!context) {
+                    resolve(String(reader.result));
+                    return;
+                }
+                context.fillStyle = '#ffffff';
+                context.fillRect(0, 0, width, height);
+                context.drawImage(image, 0, 0, width, height);
+                resolve(canvas.toDataURL('image/jpeg', 0.82));
+            };
+            image.src = String(reader.result);
+        };
+        reader.readAsDataURL(file);
+    });
+}
+
+async function handleListingImageUpload(event, kind) {
+    const file = event.target.files && event.target.files[0];
+    if (!file) return;
+
+    try {
+        const dataUrl = await compressListingImage(file);
+        if (dataUrl.length > 3_500_000) {
+            throw new Error('Image is too large after compression. Please choose a smaller photo.');
+        }
+        listingImages[kind] = dataUrl;
+
+        const prefix = listingImagePrefix(kind);
+        const preview = document.getElementById(`${prefix}-image-preview`);
+        preview.src = dataUrl;
+        document.getElementById(`${prefix}-image-preview-wrap`).classList.remove('hidden');
+        const label = document.getElementById(`${prefix}-image-label`);
+        if (label) {
+            label.textContent = file.name.length > 30 ? `${file.name.slice(0, 27)}…` : file.name;
+        }
+    } catch (error) {
+        toast(error.message, 'error');
+    } finally {
+        event.target.value = '';
+    }
+}
+
+function clearListingImage(kind) {
+    listingImages[kind] = '';
+
+    const prefix = listingImagePrefix(kind);
+    const input = document.getElementById(`${prefix}-image`);
+    if (input) input.value = '';
+    const preview = document.getElementById(`${prefix}-image-preview`);
+    if (preview) preview.removeAttribute('src');
+    const wrap = document.getElementById(`${prefix}-image-preview-wrap`);
+    if (wrap) wrap.classList.add('hidden');
+    const label = document.getElementById(`${prefix}-image-label`);
+    if (label) label.textContent = 'Upload Image';
 }
 
 async function handleAuth(event) {
     event.preventDefault();
 
     const name = document.getElementById('u-name').value.trim();
+    const email = document.getElementById('u-email').value.trim().toLowerCase();
     const phone = document.getElementById('u-phone').value.trim();
     const password = document.getElementById('u-pass').value;
     const location = document.getElementById('u-loc').value.trim();
@@ -169,6 +305,10 @@ async function handleAuth(event) {
 
     if (isSignup && name.length < 2) {
         toast('Please enter your full name.', 'error');
+        return;
+    }
+    if (isSignup && !isValidEmail(email)) {
+        toast('Please enter a valid email address for password recovery.', 'error');
         return;
     }
     if (!phone) {
@@ -181,7 +321,7 @@ async function handleAuth(event) {
     }
 
     const payload = isSignup
-        ? { name, phone, password, location: location || 'Karnataka', role }
+        ? { name, phone, email, password, location: location || 'Karnataka', role }
         : { phone, password };
 
     const button = document.getElementById('auth-btn');
@@ -199,6 +339,85 @@ async function handleAuth(event) {
         document.getElementById('u-pass').value = '';
         showApp();
         toast(`Welcome, ${data.user.name.split(' ')[0]}!`, 'success');
+    } catch (error) {
+        toast(error.message, 'error');
+    } finally {
+        button.disabled = false;
+        button.textContent = originalLabel;
+    }
+}
+
+async function handleForgotPassword(event) {
+    event.preventDefault();
+
+    const email = document.getElementById('f-email').value.trim().toLowerCase();
+    if (!isValidEmail(email)) {
+        toast('Please enter a valid email address.', 'error');
+        return;
+    }
+
+    const button = document.getElementById('forgot-btn');
+    const originalLabel = button.textContent;
+    button.disabled = true;
+    button.textContent = 'Sending…';
+
+    try {
+        const data = await api('/auth/forgot-password', {
+            method: 'POST',
+            body: { email },
+            auth: false
+        });
+        document.getElementById('f-email').value = '';
+        showAuthView('login');
+        toast(data.message || 'Check your email for the reset link.', 'success');
+    } catch (error) {
+        toast(error.message, 'error');
+    } finally {
+        button.disabled = false;
+        button.textContent = originalLabel;
+    }
+}
+
+async function handleResetPassword(event) {
+    event.preventDefault();
+
+    const password = document.getElementById('r-pass').value;
+    const confirmation = document.getElementById('r-pass2').value;
+    if (password.length < 6) {
+        toast('Password must be at least 6 characters.', 'error');
+        return;
+    }
+    if (password !== confirmation) {
+        toast('Passwords do not match.', 'error');
+        return;
+    }
+    if (!resetToken) {
+        showAuthView('forgot');
+        toast('This reset link has no token. Please request a new one.', 'error');
+        return;
+    }
+
+    const button = document.getElementById('reset-btn');
+    const originalLabel = button.textContent;
+    button.disabled = true;
+    button.textContent = 'Resetting…';
+
+    try {
+        const data = await api('/auth/reset-password', {
+            method: 'POST',
+            body: { token: resetToken, new_password: password },
+            auth: false
+        });
+        resetToken = '';
+        document.getElementById('r-pass').value = '';
+        document.getElementById('r-pass2').value = '';
+        try {
+            history.replaceState(null, '', location.pathname);
+        } catch (_) {
+            // Older browsers / file:// may block history updates; harmless.
+        }
+        showAuthView('login');
+        toast(data.message || 'Password updated. Please log in.', 'success');
     } catch (error) {
         toast(error.message, 'error');
     } finally {
@@ -236,6 +455,7 @@ function updateIdentity() {
     document.getElementById('prof-name').textContent = user.name || 'Farmer';
     document.getElementById('prof-info').textContent = `${user.role || 'Farmer'} • ${user.location || 'Karnataka'}`;
     document.getElementById('prof-phone').textContent = user.phone || '—';
+    document.getElementById('prof-email').textContent = user.email || '—';
     document.getElementById('prof-location').textContent = user.location || '—';
     document.getElementById('prof-role').textContent = user.role || '—';
 }
@@ -320,6 +540,8 @@ function closeModal(id) {
     const element = document.getElementById(id);
     element.classList.remove('flex');
     element.classList.add('hidden');
+    if (id === 'crop-modal') clearListingImage('crop');
+    if (id === 'machine-modal') clearListingImage('machine');
 }
 
 /* ------------------------------------------------------------------ */
@@ -514,20 +736,24 @@ async function postCrop() {
         return;
     }
 
+    const body = {
+        name,
+        category: document.getElementById('c-cat').value,
+        mode: document.getElementById('c-mode').value,
+        price,
+        quantity
+    };
+    if (listingImages.crop) body.image = listingImages.crop;
+
     try {
         await api('/market', {
             method: 'POST',
-            body: {
-                name,
-                category: document.getElementById('c-cat').value,
-                mode: document.getElementById('c-mode').value,
-                price,
-                quantity
-            }
+            body
         });
         document.getElementById('c-name').value = '';
         document.getElementById('c-price').value = '';
         document.getElementById('c-qty').value = '';
+        clearListingImage('crop');
         closeModal('crop-modal');
         toast('Listing saved to Supabase.', 'success');
         fetchMarket();
@@ -605,12 +831,16 @@ function machineryCard(machine) {
     const typeClass = machine.type === 'requirement'
         ? 'bg-blue-100 text-blue-800'
         : 'bg-emerald-100 text-emerald-800';
+    const image = machine.image
+        ? `<img src="${esc(machine.image)}" alt="${esc(machine.title)}" class="h-36 w-full object-cover rounded-2xl border bg-slate-100">`
+        : '';
 
     return `
         <div class="bg-white p-5 rounded-3xl border space-y-3 shadow-sm relative flex flex-col">
-            <button data-delete-machine="${esc(machine.id)}" class="absolute top-3 right-3 text-red-600 hover:text-red-800" title="Delete listing" aria-label="Delete listing">
+            <button data-delete-machine="${esc(machine.id)}" class="absolute top-3 right-3 bg-white/90 p-2 rounded-xl text-red-600 shadow border hover:bg-red-50 z-10" title="Delete listing" aria-label="Delete listing">
                 <i data-lucide="trash-2" class="w-4 h-4"></i>
             </button>
+            ${image}
             <span class="self-start text-[10px] font-black uppercase px-2.5 py-1 rounded-full ${typeClass}">${typeLabel}</span>
             <h4 class="font-extrabold text-base pr-6">${esc(machine.title)}</h4>
             <p class="text-xs text-slate-500">${esc(machine.specs || 'Verified')}</p>
@@ -653,20 +883,24 @@ async function postMachine() {
         return;
     }
 
+    const body = {
+        title,
+        type: document.getElementById('m-type').value,
+        category: 'Heavy Machinery',
+        rate: document.getElementById('m-rate').value.trim() || '₹500 / hr',
+        specs: document.getElementById('m-specs').value.trim() || 'Verified'
+    };
+    if (listingImages.machine) body.image = listingImages.machine;
+
     try {
         await api('/machinery', {
             method: 'POST',
-            body: {
-                title,
-                type: document.getElementById('m-type').value,
-                category: 'Heavy Machinery',
-                rate: document.getElementById('m-rate').value.trim() || '₹500 / hr',
-                specs: document.getElementById('m-specs').value.trim() || 'Verified'
-            }
+            body
         });
         document.getElementById('m-title').value = '';
         document.getElementById('m-rate').value = '';
         document.getElementById('m-specs').value = '';
+        clearListingImage('machine');
         closeModal('machine-modal');
         toast('Machinery listing saved to Supabase.', 'success');
         fetchMachinery();
@@ -757,7 +991,17 @@ async function deleteScan(id) {
 
 async function boot() {
     icons();
-    document.getElementById('name-box').style.display = 'none';
+    showAuthView('login');
+
+    const params = new URLSearchParams(location.search);
+    const tokenFromUrl = params.get('reset_token');
+    if (tokenFromUrl) {
+        resetToken = tokenFromUrl;
+        clearSession();
+        showLogin();
+        showAuthView('reset');
+        return;
+    }
 
     if (!token) {
         showLogin();

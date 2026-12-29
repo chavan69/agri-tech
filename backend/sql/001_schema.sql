@@ -14,6 +14,7 @@ create table if not exists public.users (
     id            uuid primary key default gen_random_uuid(),
     name          text not null,
     phone         text not null unique,
+    email         text,
     password_hash text not null,
     location      text,
     role          text default 'Farmer & Seller',
@@ -21,7 +22,7 @@ create table if not exists public.users (
     updated_at    timestamptz not null default now()
 );
 
-comment on table public.users is 'AgriTech app accounts (phone + password, hashed).';
+comment on table public.users is 'AgriTech app accounts (phone + password, hashed, optional email for password resets).';
 
 -- ---------------------------------------------------------------------------
 -- E-market listings
@@ -73,6 +74,7 @@ create table if not exists public.machinery_listings (
     phone      text,
     location   text,
     specs      text,
+    image      text,
     owner_id   uuid references public.users (id) on delete set null,
     status     text not null default 'active' check (status in ('active', 'closed')),
     created_at timestamptz not null default now(),

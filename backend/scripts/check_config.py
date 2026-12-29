@@ -41,10 +41,13 @@ def mask(value: str) -> str:
     return f"{value[:6]}...{value[-4:]} (len={len(value)})"
 
 
-def report(label: str, value: str, required: bool, hint: str) -> bool:
+def report(
+    label: str, value: str, required: bool, hint: str, *, secret: bool = False
+) -> bool:
     present = bool(value.strip())
     status = OK if present else (MISSING if required else WARN)
-    print(f"[{status}] {label:<22} {mask(value)}")
+    shown = (f"{'*' * min(len(value.strip()), 8)} (len={len(value.strip())})" if secret else mask(value))
+    print(f"[{status}] {label:<22} {shown}")
     if not present:
         print(f"           -> {hint}")
     return present
@@ -134,6 +137,30 @@ def main() -> int:
         required=False,
         hint="Needed for real AI diagnoses, or set PLANT_DOCTOR_MOCK=true",
     )
+    gmail_user_ok = report(
+        "GMAIL_USER",
+        settings.gmail_user,
+        required=False,
+        hint="Gmail address that sends password-reset emails (e.g. you@gmail.com)",
+    )
+    gmail_pass_ok = report(
+        "GMAIL_APP_PASSWORD",
+        settings.gmail_app_password,
+        required=False,
+        hint="16-character Google App Password: https://myaccount.google.com/apppasswords",
+        secret=True,
+    )
+    report(
+        "APP_BASE_URL",
+        settings.app_base_url,
+        required=False,
+        hint="Public frontend URL used in reset links, e.g. https://app.example.com",
+    )
+    if gmail_user_ok != gmail_pass_ok:
+        print(
+            "[ WARN  ] GMAIL_USER and GMAIL_APP_PASSWORD must both be set for "
+            "password reset emails."
+        )
 
     if args.check_gemini:
         print()

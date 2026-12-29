@@ -25,10 +25,15 @@ from .database import DatabaseNotConfigured, database_info, get_supabase
 from .routers import auth, machinery, market, plant_doctor, scans
 
 logging.basicConfig(
-    level=logging.DEBUG if not settings.is_production else logging.INFO,
+    level=logging.INFO,
     format="%(asctime)s %(levelname)s %(name)s: %(message)s",
 )
 logger = logging.getLogger("agritech")
+if not settings.is_production:
+    logger.setLevel(logging.DEBUG)
+
+for noisy in ("httpcore", "httpx", "hpack", "asyncio"):
+    logging.getLogger(noisy).setLevel(logging.WARNING)
 
 
 @asynccontextmanager
@@ -66,6 +71,18 @@ async def lifespan(_: FastAPI):
             logger.warning(
                 "GEMINI_API_KEY is not set; AI Plant Doctor will return 503 unless "
                 "PLANT_DOCTOR_MOCK=true."
+            )
+    if not settings.gmail_configured:
+        if settings.is_production:
+            logger.warning(
+                "Gmail SMTP is not configured; /api/auth/forgot-password will return "
+                "503. Set GMAIL_USER and GMAIL_APP_PASSWORD."
+            )
+        else:
+            logger.warning(
+                "Gmail SMTP is not configured; password reset links will be logged "
+                "to the server console instead of emailed. Set GMAIL_USER and "
+                "GMAIL_APP_PASSWORD to send real emails."
             )
     yield
 
@@ -134,6 +151,7 @@ app.include_router(plant_doctor.router, prefix=settings.api_prefix)
 app.include_router(scans.router, prefix=settings.api_prefix)
 
 
+@app.get("/health", include_in_schema=False)
 @app.get(f"{settings.api_prefix}/health", tags=["System"], summary="Service health")
 def health() -> dict:
     info = database_info()
@@ -166,6 +184,11 @@ def health() -> dict:
             "mock": settings.plant_doctor_mock,
             "model": settings.gemini_model,
         },
+        "password_reset": {
+            "configured": settings.gmail_configured,
+            "sender": settings.gmail_user.strip() or None,
+            "expires_minutes": settings.password_reset_expire_minutes,
+        },
     }
 
 
@@ -178,13 +201,17 @@ _SCRIPT_FILE = PROJECT_DIR / "script.js"
 
 if settings.serve_frontend and _INDEX_FILE.exists():
 
+    _NO_CACHE = {"Cache-Control": "no-cache, no-store, must-revalidate"}
+
     @app.get("/", include_in_schema=False)
     def serve_index() -> FileResponse:
-        return FileResponse(_INDEX_FILE, media_type="text/html")
+        return FileResponse(_INDEX_FILE, media_type="text/html", headers=_NO_CACHE)
 
     @app.get("/script.js", include_in_schema=False)
     def serve_frontend_script() -> FileResponse:
-        return FileResponse(_SCRIPT_FILE, media_type="application/javascript")
+        return FileResponse(
+            _SCRIPT_FILE, media_type="application/javascript", headers=_NO_CACHE
+        )
 
 else:
 

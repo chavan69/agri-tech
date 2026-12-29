@@ -7,7 +7,7 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
-from .utils import normalize_phone
+from .utils import normalize_email, normalize_phone
 
 MarketMode = Literal["direct", "auction"]
 MachineryType = Literal["available", "requirement"]
@@ -27,6 +27,7 @@ class SignupRequest(APIModel):
     name: str = Field(min_length=2, max_length=120)
     phone: str
     password: str = Field(min_length=6, max_length=128)
+    email: str | None = Field(default=None, max_length=254)
     location: str = Field(default="Karnataka", max_length=160)
     role: str = Field(default="Farmer & Seller", max_length=80)
 
@@ -34,6 +35,13 @@ class SignupRequest(APIModel):
     @classmethod
     def _check_phone(cls, value: str) -> str:
         return normalize_phone(value)
+
+    @field_validator("email")
+    @classmethod
+    def _check_email(cls, value: str | None) -> str | None:
+        if value is None or not value.strip():
+            return None
+        return normalize_email(value)
 
     @field_validator("name", "location", "role")
     @classmethod
@@ -55,6 +63,7 @@ class UserOut(APIModel):
     id: str
     name: str
     phone: str
+    email: str | None = None
     location: str | None = None
     role: str | None = None
     created_at: datetime | None = None
@@ -62,13 +71,39 @@ class UserOut(APIModel):
 
 class UserUpdate(APIModel):
     name: str | None = Field(default=None, min_length=2, max_length=120)
+    email: str | None = Field(default=None, max_length=254)
     location: str | None = Field(default=None, max_length=160)
     role: str | None = Field(default=None, max_length=80)
+
+    @field_validator("email")
+    @classmethod
+    def _check_email(cls, value: str | None) -> str | None:
+        if value is None or not value.strip():
+            return None
+        return normalize_email(value)
 
     @field_validator("name", "location", "role")
     @classmethod
     def _strip(cls, value: str | None) -> str | None:
         return value.strip() if isinstance(value, str) else value
+
+
+class ForgotPasswordRequest(APIModel):
+    email: str = Field(max_length=254)
+
+    @field_validator("email")
+    @classmethod
+    def _check_email(cls, value: str) -> str:
+        return normalize_email(value)
+
+
+class ResetPasswordRequest(APIModel):
+    token: str = Field(min_length=20, max_length=256)
+    new_password: str = Field(min_length=6, max_length=128)
+
+
+class MessageResponse(APIModel):
+    message: str
 
 
 class TokenResponse(APIModel):
@@ -89,7 +124,8 @@ class MarketListingIn(APIModel):
     mode: MarketMode = "direct"
     price: float = Field(gt=0, le=10_000_000)
     quantity: str = Field(default="100 kg", max_length=60)
-    image: str | None = Field(default=None, max_length=2048)
+    # Accepts an image URL or a compressed base64 data URL from the upload form.
+    image: str | None = Field(default=None, max_length=4_000_000)
 
     @field_validator("name", "category", "quantity")
     @classmethod
@@ -103,7 +139,7 @@ class MarketListingUpdate(APIModel):
     mode: MarketMode | None = None
     price: float | None = Field(default=None, gt=0, le=10_000_000)
     quantity: str | None = Field(default=None, max_length=60)
-    image: str | None = Field(default=None, max_length=2048)
+    image: str | None = Field(default=None, max_length=4_000_000)
     status: Literal["active", "sold", "closed"] | None = None
 
 
@@ -148,6 +184,7 @@ class MachineryListingIn(APIModel):
     category: str = Field(default="Heavy Machinery", max_length=80)
     rate: str = Field(default="₹500 / hr", max_length=60)
     specs: str = Field(default="Verified", max_length=400)
+    image: str | None = Field(default=None, max_length=4_000_000)
 
     @field_validator("title", "category", "rate", "specs")
     @classmethod
@@ -161,6 +198,7 @@ class MachineryListingUpdate(APIModel):
     category: str | None = Field(default=None, max_length=80)
     rate: str | None = Field(default=None, max_length=60)
     specs: str | None = Field(default=None, max_length=400)
+    image: str | None = Field(default=None, max_length=4_000_000)
     status: Literal["active", "closed"] | None = None
 
 
@@ -174,6 +212,7 @@ class MachineryListingOut(APIModel):
     phone: str | None = None
     location: str | None = None
     specs: str | None = None
+    image: str | None = None
     owner_id: str | None = None
     status: str = "active"
     created_at: datetime | None = None

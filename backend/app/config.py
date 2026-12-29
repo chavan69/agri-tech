@@ -51,13 +51,25 @@ class Settings(BaseSettings):
     jwt_algorithm: str = "HS256"
     access_token_expire_minutes: int = 60 * 24 * 7  # 7 days
 
+    # --- Password reset (Gmail SMTP) --------------------------------------
+    # Gmail address that sends reset emails and its 16-character Google App
+    # Password (https://myaccount.google.com/apppasswords).
+    gmail_user: str = ""
+    gmail_app_password: str = ""
+    gmail_from_name: str = "AgriTech"
+    smtp_host: str = "smtp.gmail.com"
+    smtp_port: int = 587
+    # Base URL of the frontend; the reset link is <app_base_url>/?reset_token=...
+    app_base_url: str = "http://127.0.0.1:8000"
+    password_reset_expire_minutes: int = 30
+
     # --- CORS --------------------------------------------------------------
     # Comma separated list of allowed origins, or "*" for any.
     cors_origins: str = "*"
 
     # --- AI Plant Doctor ---------------------------------------------------
     gemini_api_key: str = ""
-    gemini_model: str = "gemini-2.5-flash"
+    gemini_model: str = "gemini-3.5-flash-lite"
     gemini_timeout_seconds: int = 45
     plant_doctor_mock: bool = False
     max_image_bytes: int = 8 * 1024 * 1024  # 8 MB
@@ -96,6 +108,14 @@ class Settings(BaseSettings):
     @property
     def plant_doctor_configured(self) -> bool:
         return bool(self.gemini_api_key.strip())
+
+    @property
+    def gmail_configured(self) -> bool:
+        return bool(self.gmail_user.strip() and self.gmail_app_password.strip())
+
+    @property
+    def reset_base_url(self) -> str:
+        return (self.app_base_url.strip() or "http://127.0.0.1:8000").rstrip("/")
 
     @property
     def is_production(self) -> bool:

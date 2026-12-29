@@ -68,7 +68,7 @@ app.post('/api/plant-doctor/analyze', async (req, res) => {
 
     // Call Gemini 2.5 Flash Vision Model to inspect leaf photo
     const response = await ai.models.generateContent({
-      model: 'gemini-2.5-flash',
+      model: 'gemini-3.5-flash-lite',
       contents: [
         {
           inlineData: {

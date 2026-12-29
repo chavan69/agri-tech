@@ -39,6 +39,18 @@ def test_machinery_requires_auth(client: TestClient) -> None:
     assert client.post("/api/machinery", json=MACHINE).status_code == 401
 
 
+def test_machinery_image_roundtrip(
+    client: TestClient, auth_headers: dict[str, str]
+) -> None:
+    image = "data:image/jpeg;base64," + "A" * 500
+    created = client.post(
+        "/api/machinery", json={**MACHINE, "image": image}, headers=auth_headers
+    )
+    assert created.status_code == 201, created.text
+    assert created.json()["image"] == image
+    assert client.get("/api/machinery").json()[0]["image"] == image
+
+
 def test_machinery_filters(client: TestClient, auth_headers: dict[str, str]) -> None:
     client.post("/api/machinery", json=MACHINE, headers=auth_headers)
     client.post(
