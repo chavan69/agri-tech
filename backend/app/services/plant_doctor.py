@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import base64
 import binascii
+import io
 import json
 import re
 
@@ -162,6 +163,152 @@ def build_report(data: dict, provider: str = "gemini") -> DiagnosticReport:
         organic_cure=_as_text(data.get("organicCure") or data.get("organic_cure"))[:1200],
         chemical_cure=_as_text(data.get("chemicalCure") or data.get("chemical_cure"))[:1200],
         provider=provider,
+    )
+
+
+def _offline_report(
+    *,
+    crop: str,
+    status: str,
+    badge_color: str,
+    diagnosis: str,
+    confidence: int,
+    prevention: list[str],
+    organic_cure: str,
+    chemical_cure: str,
+) -> DiagnosticReport:
+    return DiagnosticReport(
+        crop=crop,
+        status=status,
+        badge_color=badge_color,  # type: ignore[arg-type]
+        diagnosis=diagnosis,
+        confidence=max(0, min(100, confidence)),
+        prevention=prevention,
+        organic_cure=organic_cure,
+        chemical_cure=chemical_cure,
+        provider="offline",
+    )
+
+
+def analyze_offline(image_bytes: bytes, mime_type: str) -> DiagnosticReport:
+    """Colour-based on-device estimate used when Gemini is unavailable.
+
+    This is deliberately conservative and labelled as an on-device estimate so
+    the app still returns a useful result when the AI provider rejects a key.
+    """
+    note = "On-device colour estimate only — confirm with a clear close-up or a local agronomist."
+
+    try:
+        from PIL import Image, ImageOps
+
+        image = Image.open(io.BytesIO(image_bytes))
+        image = ImageOps.exif_transpose(image).convert("RGB")
+        image.thumbnail((160, 160))
+        hsv = image.convert("HSV")
+        pixels = list(hsv.getdata())
+    except Exception:  # noqa: BLE001 - unsupported/corrupt image fallback
+        return _offline_report(
+            crop="Leaf sample",
+            status="Pre-Disease Warning",
+            badge_color="amber",
+            diagnosis="Image could not be decoded for on-device analysis — inspect the leaf manually",
+            confidence=35,
+            prevention=[
+                note,
+                "Inspect both sides of the leaves for spots, mildew or discoloration.",
+                "Keep the field well drained and avoid overhead irrigation.",
+            ],
+            organic_cure="Neem oil spray (5 ml/L) applied early morning every 7 days.",
+            chemical_cure="Consult your local agri-extension officer before applying any chemical.",
+        )
+
+    total = len(pixels)
+    leaf = green = yellow = brown = dark = 0
+    for hue, sat, val in pixels:
+        # Ignore near-black, white and gray background pixels.
+        if val < 30 or sat < 25:
+            continue
+        leaf += 1
+        degrees = hue * 360.0 / 255.0
+        if 65 <= degrees <= 175:
+            green += 1
+        elif degrees < 65:
+            if val < 110:
+                brown += 1
+            else:
+                yellow += 1
+        if val < 65 and sat > 40:
+            dark += 1
+
+    if total == 0 or leaf < total * 0.08:
+        return _offline_report(
+            crop="Not a plant",
+            status="Healthy",
+            badge_color="green",
+            diagnosis="No clear leaf detected in the image (on-device estimate)",
+            confidence=45,
+            prevention=[
+                note,
+                "Take a close-up photo of a single leaf against a plain background.",
+                "Inspect both sides of the leaves for spots, mildew or discoloration.",
+            ],
+            organic_cure="No treatment needed for a non-plant image.",
+            chemical_cure="No chemical treatment required.",
+        )
+
+    green_ratio = green / leaf
+    yellow_ratio = yellow / leaf
+    brown_ratio = brown / leaf
+    dark_ratio = dark / leaf
+    stress = min(1.0, yellow_ratio + brown_ratio + dark_ratio)
+    clarity = min(1.0, leaf / total)
+    confidence = int(max(45, min(80, 45 + stress * 25 + clarity * 10)))
+
+    if green_ratio >= 0.68 and stress <= 0.18:
+        return _offline_report(
+            crop="Leaf sample",
+            status="Healthy",
+            badge_color="green",
+            diagnosis="Healthy leaf appearance (on-device colour estimate)",
+            confidence=max(55, confidence),
+            prevention=[
+                note,
+                "Keep the field well drained and avoid overhead irrigation.",
+                "Re-inspect leaves weekly for early spots or yellowing.",
+            ],
+            organic_cure="No treatment needed. Maintain balanced nutrition and monitor weekly.",
+            chemical_cure="No chemical treatment required.",
+        )
+
+    if green_ratio >= 0.32 and stress <= 0.55:
+        return _offline_report(
+            crop="Leaf sample",
+            status="Pre-Disease Warning",
+            badge_color="amber",
+            diagnosis="Possible early leaf stress — yellowing or spotting (on-device estimate)",
+            confidence=confidence,
+            prevention=[
+                note,
+                "Inspect both sides of the leaves for spots, mildew or discoloration.",
+                "Keep the field well drained and avoid overhead irrigation.",
+            ],
+            organic_cure="Neem oil spray (5 ml/L) applied early morning every 7 days until symptoms clear.",
+            chemical_cure="Avoid chemical sprays for now; consult your local agri-extension officer if symptoms spread.",
+        )
+
+    return _offline_report(
+        crop="Leaf sample",
+        status="Active Disease Detected",
+        badge_color="red",
+        diagnosis="Possible leaf disease — significant discoloration or necrosis (on-device estimate)",
+        confidence=confidence,
+        prevention=[
+            note,
+            "Remove and dispose of severely affected leaves away from the field.",
+            "Improve air circulation and avoid overhead irrigation.",
+        ],
+        organic_cure="Remove badly infected leaves, then apply neem oil (5 ml/L) or a bio-fungicide per label.",
+        chemical_cure="Consult your local agri-extension officer for the right product and exact dosage before applying.",
     )
 
 

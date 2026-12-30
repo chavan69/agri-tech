@@ -132,6 +132,7 @@ Other useful settings:
 | `ACCESS_TOKEN_EXPIRE_MINUTES` | `10080` | JWT lifetime (7 days) |
 | `GEMINI_MODEL` | `gemini-2.5-flash` | Any vision-capable Gemini model |
 | `PLANT_DOCTOR_MOCK` | `false` | `true` = canned report when no Gemini key |
+| `PLANT_DOCTOR_FALLBACK` | `false` | `true` = on-device colour estimate if Gemini rejects/fails |
 | `GMAIL_USER` | empty | Gmail address that sends password reset emails |
 | `GMAIL_APP_PASSWORD` | empty | 16-character Google App Password (spaces are ignored) |
 | `GMAIL_FROM_NAME` | `AgriTech` | Display name on reset emails |

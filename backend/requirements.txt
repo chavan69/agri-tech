@@ -7,4 +7,5 @@ PyJWT>=2.9,<3.0
 bcrypt>=4.2,<6.0
 python-dotenv>=1.0,<2.0
 google-genai>=1.0,<2.0
+pillow>=10,<13
 psycopg[binary]>=3.2,<4.0

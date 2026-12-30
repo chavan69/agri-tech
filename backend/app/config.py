@@ -72,6 +72,8 @@ class Settings(BaseSettings):
     gemini_model: str = "gemini-3.5-flash-lite"
     gemini_timeout_seconds: int = 45
     plant_doctor_mock: bool = False
+    # Return an on-device colour estimate when Gemini is rejected/unreachable.
+    plant_doctor_fallback: bool = False
     max_image_bytes: int = 8 * 1024 * 1024  # 8 MB
 
     @property

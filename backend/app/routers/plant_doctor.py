@@ -2,8 +2,11 @@
 
 from __future__ import annotations
 
+import logging
+
 from fastapi import APIRouter, HTTPException, status
 
+from ..config import settings
 from ..database import get_supabase
 from ..dependencies import CurrentUser
 from ..schemas import AnalysisResponse, AnalyzeRequest, DiagnosticReport, ScanOut
@@ -11,9 +14,12 @@ from ..services.plant_doctor import (
     PlantDoctorError,
     PlantDoctorUnavailable,
     analyze_leaf,
+    analyze_offline,
     decode_image_base64,
 )
 from ..utils import first_or_none
+
+logger = logging.getLogger("agritech")
 
 router = APIRouter(prefix="/plant-doctor", tags=["AI Plant Doctor"])
 
@@ -50,13 +56,23 @@ def analyze(payload: AnalyzeRequest, user: CurrentUser) -> AnalysisResponse:
     try:
         report = analyze_leaf(image_bytes, payload.mime_type)
     except PlantDoctorUnavailable as exc:
-        raise HTTPException(
-            status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=str(exc)
-        ) from exc
+        if not settings.plant_doctor_fallback:
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=str(exc)
+            ) from exc
+        logger.warning(
+            "Gemini unavailable (%s); using on-device colour estimate.", exc
+        )
+        report = analyze_offline(image_bytes, payload.mime_type)
     except PlantDoctorError as exc:
-        raise HTTPException(
-            status_code=status.HTTP_502_BAD_GATEWAY, detail=str(exc)
-        ) from exc
+        if not settings.plant_doctor_fallback:
+            raise HTTPException(
+                status_code=status.HTTP_502_BAD_GATEWAY, detail=str(exc)
+            ) from exc
+        logger.warning(
+            "Gemini request failed (%s); using on-device colour estimate.", exc
+        )
+        report = analyze_offline(image_bytes, payload.mime_type)
 
     response = (
         get_supabase()

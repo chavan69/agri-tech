@@ -100,6 +100,27 @@ def test_analyze_without_gemini_key_returns_503(
     assert response.status_code == 503
 
 
+def test_analyze_falls_back_to_offline_when_gemini_unavailable(
+    client: TestClient, auth_headers: dict[str, str], monkeypatch
+) -> None:
+    from app.config import settings
+
+    monkeypatch.setattr(settings, "gemini_api_key", "")
+    monkeypatch.setattr(settings, "plant_doctor_mock", False)
+    monkeypatch.setattr(settings, "plant_doctor_fallback", True)
+
+    response = client.post(
+        "/api/plant-doctor/analyze",
+        json={"imageBase64": IMAGE_BASE64, "mimeType": "image/jpeg"},
+        headers=auth_headers,
+    )
+    assert response.status_code == 201, response.text
+    report = response.json()["report"]
+    assert report["provider"] == "offline"
+    assert report["confidence"] > 0
+    assert "on-device" in report["diagnosis"].lower()
+
+
 def test_blocked_gemini_key_error_is_actionable(monkeypatch) -> None:
     import google.genai as genai
 
